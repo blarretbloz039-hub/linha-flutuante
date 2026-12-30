@@ -67,7 +67,8 @@ class OverlayService : Service() {
         val line = object : View(this) {
             private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = android.graphics.Color.WHITE
-                strokeWidth = dp(3).toFloat()
+                alpha = 255
+                strokeWidth = dp(6).toFloat()
                 strokeCap = Paint.Cap.ROUND
             }
             override fun onDraw(canvas: Canvas) {
