@@ -8,6 +8,7 @@ import android.content.ComponentCallbacks
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.os.Build
@@ -83,9 +84,10 @@ class OverlayService : Service() {
 
     private fun createLine(position: Int) {
         val landscape = isLandscape()
+        val lineThickness = dp(12)
         val params = WindowManager.LayoutParams(
-            if (landscape) dp(12) else WindowManager.LayoutParams.MATCH_PARENT,
-            if (landscape) WindowManager.LayoutParams.MATCH_PARENT else dp(12),
+            if (landscape) lineThickness else WindowManager.LayoutParams.MATCH_PARENT,
+            if (landscape) WindowManager.LayoutParams.MATCH_PARENT else lineThickness,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
@@ -93,11 +95,12 @@ class OverlayService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
+            alpha = 1.0f
             if (landscape) x = position else y = position
         }
         val view = object : View(this) {
             private val paint = Paint().apply {
-                color = android.graphics.Color.WHITE
+                color = Color.rgb(255, 255, 255)
                 alpha = 255
                 style = Paint.Style.FILL
                 isAntiAlias = false
@@ -106,15 +109,14 @@ class OverlayService : Service() {
             override fun onDraw(canvas: Canvas) {
                 super.onDraw(canvas)
                 if (landscape) {
-                    val barWidth = dp(14).toFloat()
-                    val left = (canvas.width - barWidth) / 2f
-                    canvas.drawRect(left, 0f, left + barWidth, canvas.height.toFloat(), paint)
+                    canvas.drawRect(0f, 0f, lineThickness.toFloat(), canvas.height.toFloat(), paint)
                 } else {
-                    val barHeight = dp(14).toFloat()
-                    val top = (canvas.height - barHeight) / 2f
-                    canvas.drawRect(0f, top, canvas.width.toFloat(), top + barHeight, paint)
+                    canvas.drawRect(0f, 0f, canvas.width.toFloat(), lineThickness.toFloat(), paint)
                 }
             }
+        }.apply {
+            alpha = 1.0f
+            setLayerType(View.LAYER_TYPE_HARDWARE, null)
         }
         val line = Line(view, params, position)
         windowManager.addView(view, params)
