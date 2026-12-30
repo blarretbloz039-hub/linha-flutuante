@@ -11,34 +11,43 @@ import android.graphics.PixelFormat
 import android.os.Build
 import android.os.IBinder
 import android.view.Gravity
-import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.Toast
 
 class OverlayService : Service() {
     private lateinit var windowManager: WindowManager
     private var lineView: View? = null
-    private var controlsView: LinearLayout? = null
     private lateinit var lineParams: WindowManager.LayoutParams
     private var locked = false
-    private var lastRawY = 0f
 
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
         startForeground(NOTIFICATION_ID, buildNotification())
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
-        showOverlay()
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_START, null -> showOverlay()
+            ACTION_LOCK -> setLocked(true)
+            ACTION_UNLOCK -> setLocked(false)
+            ACTION_SET_Y -> {
+                val y = intent.getIntExtra(EXTRA_Y, -1)
+                if (!locked && y >= 0 && lineView != null) {
+                    lineParams.y = y
+                    windowManager.updateViewLayout(lineView, lineParams)
+                    saveY(y)
+                }
+            }
+        }
+        return START_STICKY
+    }
 
     private fun showOverlay() {
         if (lineView != null) return
         val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        locked = prefs.getBoolean(KEY_LOCKED, false)
         val savedY = prefs.getInt(KEY_Y, -1)
         val initialY = if (savedY >= 0) savedY else resources.displayMetrics.heightPixels / 2
 
@@ -47,6 +56,7 @@ class OverlayService : Service() {
             dp(42),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
@@ -62,84 +72,36 @@ class OverlayService : Service() {
             }
             override fun onDraw(canvas: Canvas) {
                 super.onDraw(canvas)
-                val centerY = height / 2f
-                canvas.drawLine(dp(12).toFloat(), centerY, width - dp(12).toFloat(), centerY, paint)
-            }
-        }
-        line.setOnTouchListener { _, event ->
-            when (event.action) {
-                MotionEvent.ACTION_DOWN -> {
-                    lastRawY = event.rawY
-                    true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    if (!locked) {
-                        val delta = (event.rawY - lastRawY).toInt()
-                        lineParams.y = (lineParams.y + delta).coerceAtLeast(0)
-                        windowManager.updateViewLayout(line, lineParams)
-                        prefs.edit().putInt(KEY_Y, lineParams.y).apply()
-                    }
-                    lastRawY = event.rawY
-                    true
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> true
-                else -> false
+                val cy = height / 2f
+                canvas.drawLine(dp(12).toFloat(), cy, width - dp(12).toFloat(), cy, paint)
             }
         }
         lineView = line
         windowManager.addView(line, lineParams)
+    }
 
-        val controls = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(6), dp(4), dp(6), dp(4))
-            setBackgroundColor(0xDD202020.toInt())
-        }
-        val lockButton = Button(this).apply {
-            text = "Localização"
-            textSize = 12f
-            setOnClickListener {
-                locked = true
-                Toast.makeText(this@OverlayService, "Linha bloqueada", Toast.LENGTH_SHORT).show()
-            }
-        }
-        val unlockButton = Button(this).apply {
-            text = "Unlock"
-            textSize = 12f
-            setOnClickListener {
-                locked = false
-                Toast.makeText(this@OverlayService, "Linha desbloqueada", Toast.LENGTH_SHORT).show()
-            }
-        }
-        controls.addView(lockButton, LinearLayout.LayoutParams(dp(128), dp(48)))
-        controls.addView(unlockButton, LinearLayout.LayoutParams(dp(92), dp(48)))
+    private fun setLocked(value: Boolean) {
+        locked = value
+        getSharedPreferences(PREFS, MODE_PRIVATE)
+            .edit().putBoolean(KEY_LOCKED, value).apply()
+    }
 
-        val controlParams = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = dp(12)
-            y = dp(72)
-        }
-        controlsView = controls
-        windowManager.addView(controls, controlParams)
+    private fun saveY(y: Int) {
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt(KEY_Y, y).apply()
     }
 
     override fun onDestroy() {
-        lineView?.let { if (it.isAttachedToWindow) windowManager.removeView(it) }
-        controlsView?.let { if (it.isAttachedToWindow) windowManager.removeView(it) }
+        lineView?.let {
+            if (it.isAttachedToWindow) windowManager.removeView(it)
+        }
         lineView = null
-        controlsView = null
         super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+    private fun dp(value: Int) =
+        (value * resources.displayMetrics.density).toInt()
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -158,16 +120,23 @@ class OverlayService : Service() {
             Notification.Builder(this)
         }
         return builder.setContentTitle("Linha Flutuante ativa")
-            .setContentText("A linha está disponível sobre outros aplicativos.")
+            .setContentText("Os toques passam através da linha.")
             .setSmallIcon(android.R.drawable.ic_menu_view)
             .setOngoing(true)
             .build()
     }
 
     companion object {
+        const val ACTION_START = "com.example.linhaflutuante.START"
+        const val ACTION_LOCK = "com.example.linhaflutuante.LOCK"
+        const val ACTION_UNLOCK = "com.example.linhaflutuante.UNLOCK"
+        const val ACTION_SET_Y = "com.example.linhaflutuante.SET_Y"
+        const val EXTRA_Y = "line_y_value"
+
         private const val CHANNEL_ID = "floating_line_channel"
         private const val NOTIFICATION_ID = 2101
         private const val PREFS = "floating_line_settings"
         private const val KEY_Y = "line_y"
+        private const val KEY_LOCKED = "line_locked"
     }
 }
