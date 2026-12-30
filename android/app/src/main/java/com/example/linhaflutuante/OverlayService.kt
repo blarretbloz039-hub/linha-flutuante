@@ -17,37 +17,42 @@ import android.view.View
 import android.view.WindowManager
 
 class OverlayService : Service() {
+    private data class Line(val view: View, val params: WindowManager.LayoutParams, var position: Int)
     private lateinit var windowManager: WindowManager
-    private var lineView: View? = null
-    private lateinit var lineParams: WindowManager.LayoutParams
+    private val lines = mutableListOf<Line>()
     private var locked = false
-    private var componentCallbacks: ComponentCallbacks? = null
+    private var callbacks: ComponentCallbacks? = null
 
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
         startForeground(NOTIFICATION_ID, buildNotification())
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
-        componentCallbacks = object : ComponentCallbacks {
+        callbacks = object : ComponentCallbacks {
             override fun onConfigurationChanged(newConfig: Configuration) {
-                if (lineView != null) rebuildOverlay()
+                if (lines.isNotEmpty()) rebuildAll()
             }
             override fun onLowMemory() {}
         }
-        registerComponentCallbacks(componentCallbacks)
+        registerComponentCallbacks(callbacks)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_START, null -> showOverlay()
+            ACTION_START, null -> if (lines.isEmpty()) addLine()
+            ACTION_ADD_LINE -> addLine()
+            ACTION_REMOVE_LINE -> removeLastLine()
             ACTION_LOCK -> setLocked(true)
             ACTION_UNLOCK -> setLocked(false)
             ACTION_SET_Y -> {
                 val position = intent.getIntExtra(EXTRA_Y, -1)
-                if (!locked && position >= 0 && lineView != null) {
-                    if (isLandscape()) lineParams.x = position else lineParams.y = position
-                    windowManager.updateViewLayout(lineView, lineParams)
-                    savePosition(position)
+                if (!locked && position >= 0 && lines.isNotEmpty()) {
+                    val line = lines.last()
+                    val dimension = if (isLandscape()) resources.displayMetrics.widthPixels
+                        else resources.displayMetrics.heightPixels
+                    line.position = position.coerceIn(0, dimension)
+                    applyPosition(line)
+                    savePositions()
                 }
             }
         }
@@ -57,28 +62,21 @@ class OverlayService : Service() {
     private fun isLandscape() =
         resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
-    private fun showOverlay() {
-        if (lineView != null) return
+    private fun addLine() {
+        val dimension = if (isLandscape()) resources.displayMetrics.widthPixels
+            else resources.displayMetrics.heightPixels
         val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
-        locked = prefs.getBoolean(KEY_LOCKED, false)
-        rebuildOverlay()
+        val initial = if (lines.isEmpty()) prefs.getInt(KEY_Y, dimension / 2)
+            else (lines.last().position + dp(55)).coerceAtMost(dimension - dp(10))
+        createLine(initial.coerceIn(0, dimension))
+        savePositions()
     }
 
-    private fun rebuildOverlay() {
-        lineView?.let {
-            if (it.isAttachedToWindow) windowManager.removeView(it)
-        }
+    private fun createLine(position: Int) {
         val landscape = isLandscape()
-        val dimension = if (landscape) resources.displayMetrics.widthPixels
-            else resources.displayMetrics.heightPixels
-        val savedPosition = getSharedPreferences(PREFS, MODE_PRIVATE)
-            .getInt(KEY_Y, -1)
-        val position = if (savedPosition >= 0) savedPosition.coerceIn(0, dimension)
-            else dimension / 2
-
-        lineParams = WindowManager.LayoutParams(
-            if (landscape) dp(42) else WindowManager.LayoutParams.MATCH_PARENT,
-            if (landscape) WindowManager.LayoutParams.MATCH_PARENT else dp(42),
+        val params = WindowManager.LayoutParams(
+            if (landscape) dp(12) else WindowManager.LayoutParams.MATCH_PARENT,
+            if (landscape) WindowManager.LayoutParams.MATCH_PARENT else dp(12),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
@@ -88,74 +86,91 @@ class OverlayService : Service() {
             gravity = Gravity.TOP or Gravity.START
             if (landscape) x = position else y = position
         }
-
-        val line = object : View(this) {
+        val view = object : View(this) {
             private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = android.graphics.Color.WHITE
                 alpha = 255
                 strokeWidth = dp(6).toFloat()
-                strokeCap = Paint.Cap.ROUND
+                strokeCap = Paint.Cap.SQUARE
             }
             override fun onDraw(canvas: Canvas) {
                 super.onDraw(canvas)
                 if (landscape) {
-                    val cx = width / 2f
-                    canvas.drawLine(cx, dp(12).toFloat(), cx, height - dp(12).toFloat(), paint)
+                    val cx = canvas.width / 2f
+                    canvas.drawLine(cx, 0f, cx, canvas.height.toFloat(), paint)
                 } else {
-                    val cy = height / 2f
-                    canvas.drawLine(dp(12).toFloat(), cy, width - dp(12).toFloat(), cy, paint)
+                    val cy = canvas.height / 2f
+                    canvas.drawLine(0f, cy, canvas.width.toFloat(), cy, paint)
                 }
             }
         }
-        lineView = line
-        windowManager.addView(line, lineParams)
+        val line = Line(view, params, position)
+        windowManager.addView(view, params)
+        lines.add(line)
+    }
+
+    private fun applyPosition(line: Line) {
+        if (isLandscape()) line.params.x = line.position else line.params.y = line.position
+        if (line.view.isAttachedToWindow) windowManager.updateViewLayout(line.view, line.params)
+    }
+
+    private fun removeLastLine() {
+        if (lines.isEmpty()) return
+        val line = lines.removeAt(lines.lastIndex)
+        if (line.view.isAttachedToWindow) windowManager.removeView(line.view)
+        savePositions()
+        if (lines.isEmpty()) stopSelf()
+    }
+
+    private fun rebuildAll() {
+        val positions = lines.map { it.position }
+        lines.forEach { if (it.view.isAttachedToWindow) windowManager.removeView(it.view) }
+        lines.clear()
+        val dimension = if (isLandscape()) resources.displayMetrics.widthPixels
+            else resources.displayMetrics.heightPixels
+        positions.forEach { createLine(it.coerceIn(0, dimension)) }
     }
 
     private fun setLocked(value: Boolean) {
         locked = value
-        getSharedPreferences(PREFS, MODE_PRIVATE)
-            .edit().putBoolean(KEY_LOCKED, value).apply()
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_LOCKED, value).apply()
     }
 
-    private fun savePosition(position: Int) {
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt(KEY_Y, position).apply()
+    private fun savePositions() {
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+            .putString(KEY_POSITIONS, lines.joinToString(",") { it.position.toString() })
+            .putInt(KEY_Y, lines.lastOrNull()?.position ?: -1)
+            .apply()
     }
 
     override fun onDestroy() {
-        componentCallbacks?.let { unregisterComponentCallbacks(it) }
-        lineView?.let {
-            if (it.isAttachedToWindow) windowManager.removeView(it)
+        callbacks?.let { unregisterComponentCallbacks(it) }
+        lines.toList().forEach {
+            if (it.view.isAttachedToWindow) windowManager.removeView(it.view)
         }
-        lineView = null
+        lines.clear()
         super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
-
-    private fun dp(value: Int) =
-        (value * resources.displayMetrics.density).toInt()
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID, "Linha Flutuante", NotificationManager.IMPORTANCE_LOW
-            )
+            val channel = NotificationChannel(CHANNEL_ID, "Linha Flutuante", NotificationManager.IMPORTANCE_LOW)
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
     }
 
     private fun buildNotification(): Notification {
-        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
-            Notification.Builder(this, CHANNEL_ID)
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(this, CHANNEL_ID)
         else {
             @Suppress("DEPRECATION")
             Notification.Builder(this)
         }
         return builder.setContentTitle("Linha Flutuante ativa")
-            .setContentText("Os toques passam através da linha.")
-            .setSmallIcon(android.R.drawable.ic_menu_view)
-            .setOngoing(true)
-            .build()
+            .setContentText("Toques liberados; várias linhas podem ficar ativas.")
+            .setSmallIcon(android.R.drawable.ic_menu_view).setOngoing(true).build()
     }
 
     companion object {
@@ -163,12 +178,14 @@ class OverlayService : Service() {
         const val ACTION_LOCK = "com.example.linhaflutuante.LOCK"
         const val ACTION_UNLOCK = "com.example.linhaflutuante.UNLOCK"
         const val ACTION_SET_Y = "com.example.linhaflutuante.SET_Y"
+        const val ACTION_ADD_LINE = "com.example.linhaflutuante.ADD_LINE"
+        const val ACTION_REMOVE_LINE = "com.example.linhaflutuante.REMOVE_LINE"
         const val EXTRA_Y = "line_y_value"
-
         private const val CHANNEL_ID = "floating_line_channel"
         private const val NOTIFICATION_ID = 2101
         private const val PREFS = "floating_line_settings"
         private const val KEY_Y = "line_y"
+        private const val KEY_POSITIONS = "line_positions"
         private const val KEY_LOCKED = "line_locked"
     }
 }
