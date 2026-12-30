@@ -51,10 +51,19 @@ class MainActivity : Activity() {
 
         root.addView(makeButton("Conceder permissão") { openOverlaySettings() }, matchWrap())
         root.addView(makeButton("Ativar linha") { startOverlay() }, matchWrap())
-        root.addView(makeButton("Desativar linha") {
+        root.addView(makeButton("Desativar todas as linhas") {
             stopService(Intent(this, OverlayService::class.java))
             serviceStarted = false
-            updateStatus("Linha desativada.")
+            updateStatus("Linhas desativadas.")
+        }, matchWrap())
+        root.addView(makeButton("+ ADICIONAR LINHA") {
+            sendServiceAction(OverlayService.ACTION_ADD_LINE)
+            serviceStarted = true
+            updateStatus("Linha adicionada.")
+        }, matchWrap())
+        root.addView(makeButton("REMOVER ÚLTIMA LINHA") {
+            sendServiceAction(OverlayService.ACTION_REMOVE_LINE)
+            updateStatus("Última linha removida.")
         }, matchWrap())
         root.addView(makeButton("LOCALIZAÇÃO — travar posição") {
             sendServiceAction(OverlayService.ACTION_LOCK)
@@ -66,7 +75,7 @@ class MainActivity : Activity() {
         }, matchWrap())
 
         positionLabel = TextView(this).apply {
-            text = "Posição da linha"
+            text = "Posição da última linha adicionada"
             textSize = 16f
             gravity = Gravity.CENTER
             setPadding(0, 20, 0, 4)
