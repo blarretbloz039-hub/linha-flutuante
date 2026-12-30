@@ -65,9 +65,6 @@ class OverlayService : Service() {
     }
 
     private fun rebuildOverlay() {
-        val oldPosition = if (::lineParams.isInitialized) {
-            if (isLandscape()) lineParams.x else lineParams.y
-        } else -1
         lineView?.let {
             if (it.isAttachedToWindow) windowManager.removeView(it)
         }
@@ -76,11 +73,8 @@ class OverlayService : Service() {
             else resources.displayMetrics.heightPixels
         val savedPosition = getSharedPreferences(PREFS, MODE_PRIVATE)
             .getInt(KEY_Y, -1)
-        val position = when {
-            oldPosition >= 0 -> oldPosition.coerceIn(0, dimension)
-            savedPosition >= 0 -> savedPosition.coerceIn(0, dimension)
-            else -> dimension / 2
-        }
+        val position = if (savedPosition >= 0) savedPosition.coerceIn(0, dimension)
+            else dimension / 2
 
         lineParams = WindowManager.LayoutParams(
             if (landscape) dp(42) else WindowManager.LayoutParams.MATCH_PARENT,
