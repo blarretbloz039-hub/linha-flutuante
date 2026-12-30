@@ -92,7 +92,7 @@ class OverlayService : Service() {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT
+            PixelFormat.OPAQUE
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             alpha = 1.0f
@@ -100,7 +100,7 @@ class OverlayService : Service() {
         }
         val view = object : View(this) {
             private val paint = Paint().apply {
-                color = Color.rgb(255, 255, 255)
+                color = Color.WHITE
                 alpha = 255
                 style = Paint.Style.FILL
                 isAntiAlias = false
@@ -108,6 +108,7 @@ class OverlayService : Service() {
             }
             override fun onDraw(canvas: Canvas) {
                 super.onDraw(canvas)
+                canvas.drawColor(Color.WHITE)
                 if (landscape) {
                     canvas.drawRect(0f, 0f, lineThickness.toFloat(), canvas.height.toFloat(), paint)
                 } else {
@@ -116,6 +117,7 @@ class OverlayService : Service() {
             }
         }.apply {
             alpha = 1.0f
+            setBackgroundColor(Color.WHITE)
             setLayerType(View.LAYER_TYPE_HARDWARE, null)
         }
         val line = Line(view, params, position)
