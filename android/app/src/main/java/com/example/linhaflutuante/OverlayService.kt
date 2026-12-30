@@ -84,41 +84,42 @@ class OverlayService : Service() {
 
     private fun createLine(position: Int) {
         val landscape = isLandscape()
-        val lineThickness = dp(12)
+        val lineWindowSize = dp(42)
         val params = WindowManager.LayoutParams(
-            if (landscape) lineThickness else WindowManager.LayoutParams.MATCH_PARENT,
-            if (landscape) WindowManager.LayoutParams.MATCH_PARENT else lineThickness,
+            if (landscape) lineWindowSize else WindowManager.LayoutParams.MATCH_PARENT,
+            if (landscape) WindowManager.LayoutParams.MATCH_PARENT else lineWindowSize,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.OPAQUE
+            PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             alpha = 1.0f
             if (landscape) x = position else y = position
         }
         val view = object : View(this) {
-            private val paint = Paint().apply {
+            private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.WHITE
                 alpha = 255
-                style = Paint.Style.FILL
-                isAntiAlias = false
-                isDither = false
+                strokeWidth = dp(3).toFloat()
+                strokeCap = Paint.Cap.ROUND
+                style = Paint.Style.STROKE
             }
             override fun onDraw(canvas: Canvas) {
                 super.onDraw(canvas)
-                canvas.drawColor(Color.WHITE)
                 if (landscape) {
-                    canvas.drawRect(0f, 0f, lineThickness.toFloat(), canvas.height.toFloat(), paint)
+                    val centerX = width / 2f
+                    canvas.drawLine(centerX, dp(12).toFloat(), centerX,
+                        height - dp(12).toFloat(), paint)
                 } else {
-                    canvas.drawRect(0f, 0f, canvas.width.toFloat(), lineThickness.toFloat(), paint)
+                    val centerY = height / 2f
+                    canvas.drawLine(dp(12).toFloat(), centerY,
+                        width - dp(12).toFloat(), centerY, paint)
                 }
             }
         }.apply {
             alpha = 1.0f
-            setBackgroundColor(Color.WHITE)
-            setLayerType(View.LAYER_TYPE_HARDWARE, null)
         }
         val line = Line(view, params, position)
         windowManager.addView(view, params)
