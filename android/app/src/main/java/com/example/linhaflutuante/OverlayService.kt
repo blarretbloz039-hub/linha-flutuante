@@ -28,13 +28,14 @@ class OverlayService : Service() {
         createNotificationChannel()
         startForeground(NOTIFICATION_ID, buildNotification())
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
-        callbacks = object : ComponentCallbacks {
+        val callback = object : ComponentCallbacks {
             override fun onConfigurationChanged(newConfig: Configuration) {
                 if (lines.isNotEmpty()) rebuildAll()
             }
             override fun onLowMemory() {}
         }
-        registerComponentCallbacks(callbacks)
+        callbacks = callback
+        registerComponentCallbacks(callback)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -66,6 +67,14 @@ class OverlayService : Service() {
         val dimension = if (isLandscape()) resources.displayMetrics.widthPixels
             else resources.displayMetrics.heightPixels
         val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        if (lines.isEmpty()) {
+            val saved = prefs.getString(KEY_POSITIONS, "").orEmpty()
+                .split(",").mapNotNull { it.toIntOrNull() }
+            if (saved.isNotEmpty()) {
+                saved.forEach { createLine(it.coerceIn(0, dimension)) }
+                return
+            }
+        }
         val initial = if (lines.isEmpty()) prefs.getInt(KEY_Y, dimension / 2)
             else (lines.last().position + dp(55)).coerceAtMost(dimension - dp(10))
         createLine(initial.coerceIn(0, dimension))
