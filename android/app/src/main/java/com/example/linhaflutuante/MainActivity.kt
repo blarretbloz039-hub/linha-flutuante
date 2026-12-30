@@ -66,7 +66,7 @@ class MainActivity : Activity() {
         }, matchWrap())
 
         positionLabel = TextView(this).apply {
-            text = "Posição vertical"
+            text = "Posição da linha"
             textSize = 16f
             gravity = Gravity.CENTER
             setPadding(0, 20, 0, 4)
@@ -74,7 +74,7 @@ class MainActivity : Activity() {
         root.addView(positionLabel, matchWrap())
 
         positionBar = SeekBar(this).apply {
-            max = resources.displayMetrics.heightPixels
+            max = if (resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) resources.displayMetrics.widthPixels else resources.displayMetrics.heightPixels
             progress = getSharedPreferences(PREFS, MODE_PRIVATE)
                 .getInt(KEY_Y, max / 2).coerceIn(0, max)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
