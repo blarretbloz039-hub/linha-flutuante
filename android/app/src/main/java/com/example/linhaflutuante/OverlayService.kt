@@ -90,7 +90,6 @@ class OverlayService : Service() {
             if (landscape) WindowManager.LayoutParams.MATCH_PARENT else lineWindowSize,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
@@ -186,7 +185,7 @@ class OverlayService : Service() {
             Notification.Builder(this)
         }
         return builder.setContentTitle("Linha Flutuante ativa")
-            .setContentText("Toques liberados; várias linhas podem ficar ativas.")
+            .setContentText("Linha flutuante ativa; várias linhas podem ficar ativas.")
             .setSmallIcon(android.R.drawable.ic_menu_view).setOngoing(true).build()
     }
 
