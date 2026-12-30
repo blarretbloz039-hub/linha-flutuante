@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="theme-color" content="#101010">
+  <title>Linha Flutuante</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>Linha Flutuante</header>
+  <main>
+    <section class="stage" id="stage" aria-label="Área para mover a linha">
+      <div class="line" id="line" role="slider" aria-label="Linha móvel"></div>
+      <div class="hint">Arraste a linha para cima ou para baixo</div>
+    </section>
+    <div class="controls">
+      <button id="locate" type="button">Localização</button>
+      <button id="unlock" type="button" disabled>Unlock</button>
+    </div>
+    <p class="status" id="status" aria-live="polite">Desbloqueada · arraste para mover</p>
+  </main>
+  <footer>Esta versão funciona dentro desta página. Para aparecer sobre outros aplicativos ou em segundo plano, é necessário um app Android nativo com permissão de sobreposição.</footer>
+  <script src="script.js"></script>
+</body>
+</html>
