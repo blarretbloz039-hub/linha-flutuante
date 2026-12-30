@@ -4,7 +4,9 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.content.ComponentCallbacks
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.PixelFormat
@@ -19,12 +21,20 @@ class OverlayService : Service() {
     private var lineView: View? = null
     private lateinit var lineParams: WindowManager.LayoutParams
     private var locked = false
+    private var componentCallbacks: ComponentCallbacks? = null
 
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
         startForeground(NOTIFICATION_ID, buildNotification())
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        componentCallbacks = object : ComponentCallbacks {
+            override fun onConfigurationChanged(newConfig: Configuration) {
+                if (lineView != null) rebuildOverlay()
+            }
+            override fun onLowMemory() {}
+        }
+        registerComponentCallbacks(componentCallbacks)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -33,27 +43,48 @@ class OverlayService : Service() {
             ACTION_LOCK -> setLocked(true)
             ACTION_UNLOCK -> setLocked(false)
             ACTION_SET_Y -> {
-                val y = intent.getIntExtra(EXTRA_Y, -1)
-                if (!locked && y >= 0 && lineView != null) {
-                    lineParams.y = y
+                val position = intent.getIntExtra(EXTRA_Y, -1)
+                if (!locked && position >= 0 && lineView != null) {
+                    if (isLandscape()) lineParams.x = position else lineParams.y = position
                     windowManager.updateViewLayout(lineView, lineParams)
-                    saveY(y)
+                    savePosition(position)
                 }
             }
         }
         return START_STICKY
     }
 
+    private fun isLandscape() =
+        resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+
     private fun showOverlay() {
         if (lineView != null) return
         val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
         locked = prefs.getBoolean(KEY_LOCKED, false)
-        val savedY = prefs.getInt(KEY_Y, -1)
-        val initialY = if (savedY >= 0) savedY else resources.displayMetrics.heightPixels / 2
+        rebuildOverlay()
+    }
+
+    private fun rebuildOverlay() {
+        val oldPosition = if (::lineParams.isInitialized) {
+            if (isLandscape()) lineParams.x else lineParams.y
+        } else -1
+        lineView?.let {
+            if (it.isAttachedToWindow) windowManager.removeView(it)
+        }
+        val landscape = isLandscape()
+        val dimension = if (landscape) resources.displayMetrics.widthPixels
+            else resources.displayMetrics.heightPixels
+        val savedPosition = getSharedPreferences(PREFS, MODE_PRIVATE)
+            .getInt(KEY_Y, -1)
+        val position = when {
+            oldPosition >= 0 -> oldPosition.coerceIn(0, dimension)
+            savedPosition >= 0 -> savedPosition.coerceIn(0, dimension)
+            else -> dimension / 2
+        }
 
         lineParams = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            dp(42),
+            if (landscape) dp(42) else WindowManager.LayoutParams.MATCH_PARENT,
+            if (landscape) WindowManager.LayoutParams.MATCH_PARENT else dp(42),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
@@ -61,7 +92,7 @@ class OverlayService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            y = initialY
+            if (landscape) x = position else y = position
         }
 
         val line = object : View(this) {
@@ -73,8 +104,13 @@ class OverlayService : Service() {
             }
             override fun onDraw(canvas: Canvas) {
                 super.onDraw(canvas)
-                val cy = height / 2f
-                canvas.drawLine(dp(12).toFloat(), cy, width - dp(12).toFloat(), cy, paint)
+                if (landscape) {
+                    val cx = width / 2f
+                    canvas.drawLine(cx, dp(12).toFloat(), cx, height - dp(12).toFloat(), paint)
+                } else {
+                    val cy = height / 2f
+                    canvas.drawLine(dp(12).toFloat(), cy, width - dp(12).toFloat(), cy, paint)
+                }
             }
         }
         lineView = line
@@ -87,11 +123,12 @@ class OverlayService : Service() {
             .edit().putBoolean(KEY_LOCKED, value).apply()
     }
 
-    private fun saveY(y: Int) {
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt(KEY_Y, y).apply()
+    private fun savePosition(position: Int) {
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt(KEY_Y, position).apply()
     }
 
     override fun onDestroy() {
+        componentCallbacks?.let { unregisterComponentCallbacks(it) }
         lineView?.let {
             if (it.isAttachedToWindow) windowManager.removeView(it)
         }
