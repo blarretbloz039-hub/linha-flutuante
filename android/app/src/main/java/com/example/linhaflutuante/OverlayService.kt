@@ -96,20 +96,23 @@ class OverlayService : Service() {
             if (landscape) x = position else y = position
         }
         val view = object : View(this) {
-            private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            private val paint = Paint().apply {
                 color = android.graphics.Color.WHITE
                 alpha = 255
-                strokeWidth = dp(6).toFloat()
-                strokeCap = Paint.Cap.SQUARE
+                style = Paint.Style.FILL
+                isAntiAlias = false
+                isDither = false
             }
             override fun onDraw(canvas: Canvas) {
                 super.onDraw(canvas)
                 if (landscape) {
-                    val cx = canvas.width / 2f
-                    canvas.drawLine(cx, 0f, cx, canvas.height.toFloat(), paint)
+                    val barWidth = dp(14).toFloat()
+                    val left = (canvas.width - barWidth) / 2f
+                    canvas.drawRect(left, 0f, left + barWidth, canvas.height.toFloat(), paint)
                 } else {
-                    val cy = canvas.height / 2f
-                    canvas.drawLine(0f, cy, canvas.width.toFloat(), cy, paint)
+                    val barHeight = dp(14).toFloat()
+                    val top = (canvas.height - barHeight) / 2f
+                    canvas.drawRect(0f, top, canvas.width.toFloat(), top + barHeight, paint)
                 }
             }
         }
